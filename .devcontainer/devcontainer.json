@@ -11,7 +11,8 @@
   "customizations": {
     "vscode": {
       "extensions": [
-        "oven.bun-vscode"
+        "oven.bun-vscode",
+        "TypeScriptTeam.native-preview"
       ]
     }
   },
