@@ -7,7 +7,7 @@ describe("Identifiers", () => {
 
     expect(result.isOk).toBe(true);
     if (result.isOk) {
-      expect(result.value).toBe("exp-101");
+      expect(String(result.value)).toBe("exp-101");//cast to string to avoid TypeScript error about branded type
     }
   });
 
@@ -16,7 +16,7 @@ describe("Identifiers", () => {
 
     expect(result.isOk).toBe(true);
     if (result.isOk) {
-      expect(result.value).toBe("user-9");
+      expect(String(result.value)).toBe("user-9");
     }
   });
 
