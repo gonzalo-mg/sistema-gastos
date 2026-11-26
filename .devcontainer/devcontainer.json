@@ -1,6 +1,6 @@
 {
-  "name": "Bun 1.3.14 Dev Container",
-  "image": "oven/bun:1.3.14",
+  "name": "Reto Gastos Dev Container",
+  "image": "oven/bun:1.4.5",
   "features": {
     "ghcr.io/devcontainers/features/common-utils:2": {
       "username": "vscode"
