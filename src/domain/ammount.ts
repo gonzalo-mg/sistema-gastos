@@ -24,4 +24,9 @@ export class Amount {
         return this.cents === other.cents;
     }
 
+    toString() : string {
+        const units = (this.cents/100).toFixed(2)
+        return `${units}`
+    }
+
 }
