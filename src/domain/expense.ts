@@ -81,4 +81,34 @@ export class Expense {
       }),
     );
   }
+
+  approve(
+    resolvedBy: User,
+    resolutionDescription: NonEmptyText,
+    resolvedAt: LocalDate,
+  ): Result<Expense, DomainRuleViolation> {
+    if (this.properties.status !== "pending") {
+      return resultViolation({
+        kind: "EXPENSE_ALREADY_RESOLVED",
+        message: "Expense already resolved.",
+      });
+    }
+
+    if (this.properties.submitedBy.equals(resolvedBy)) {
+      return resultViolation({
+        kind: "SELF_RESOLUTION_NOT_ALLOWED",
+        message: "The user who submitted the expense cannot resolve it.",
+      });
+    }
+
+    return resultValue(
+      new Expense({
+        ...this.properties,
+        status: "approved",
+        resolutionDescription,
+        resolvedBy,
+        resolvedAt,
+      }),
+    );
+  }
 }
