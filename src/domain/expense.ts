@@ -5,9 +5,25 @@ import { type Result, resultIsOk, resultIsNotOk } from "./result";
 import { type DomainRuleViolation } from "./domain-rule-violation";
 import { type NonEmptyText } from "./nonEmptyText";
 
-export type ExpenseId = string & { readonly __brand: "ExpenseId" };
+const EXPENSE_AUTO_APPROVAL_AMOUNT_LIMIT = Amount.createConstantFromCents(10000); // 100 lereles
+const EXPENSE_MANAGER_APPROVAL_AMOUNT_LIMIT = Amount.createConstantFromCents(100000); // 1000 lereles
+const EXPENSE_AUTO_APPROVAL_BANED_CATEGORIES: ExpenseCategory[] = ["personal"];
+
 export type ExpenseCategory = "travel" | "meals" | "equipment" | "training" | "personal";
 export type ExpenseStatus = "pending" | "approved" | "rejected";
+export type ExpenseId = string & { readonly __brand: "ExpenseId" };
+
+export function createExpenseId(raw: string): Result<ExpenseId, DomainRuleViolation> {
+  const normalized = raw.trim();
+  if (normalized.length === 0) {
+    return resultIsNotOk({
+      kind: "EMPTY_IDENTIFIER",
+      message: "Expense id cannot be empty.",
+    });
+  }
+
+  return resultIsOk(normalized as ExpenseId);
+}
 
 export interface SubmitExpenseInput {
   readonly expenseId: ExpenseId;
@@ -30,10 +46,6 @@ interface ExpenseProps {
   readonly resolvedAt: LocalDate | null;
   readonly resolutionDescription: NonEmptyText | null;
 }
-
-const EXPENSE_AUTO_APPROVAL_AMOUNT_LIMIT = Amount.createConstantFromCents(10000); // 100 lereles
-const EXPENSE_MANAGER_APPROVAL_AMOUNT_LIMIT = Amount.createConstantFromCents(100000); // 1000 lereles
-const EXPENSE_AUTO_APPROVAL_BANED_CATEGORIES: ExpenseCategory[] = ["personal"];
 
 export class Expense {
   private constructor(private readonly properties: ExpenseProps) { }
