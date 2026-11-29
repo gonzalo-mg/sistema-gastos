@@ -1,5 +1,5 @@
 import { type DomainRuleViolation } from "./domain-rule-violation";
-import { type Result, resultValue, resultViolation } from "./result";
+import { type Result, resultIsOk, resultIsNotOk } from "./result";
 
 export type NonEmptyText = string & { readonly __brand: "NonEmptyText" };
 
@@ -9,7 +9,7 @@ export function parseNonEmptyText(
 ): Result<NonEmptyText, DomainRuleViolation> {
     const normalized = raw.trim();
     if (normalized.length === 0) {
-        return resultViolation(emptyViolation);
+        return resultIsNotOk(emptyViolation);
     }
-    return resultValue(normalized as NonEmptyText);
+    return resultIsOk(normalized as NonEmptyText);
 }

@@ -1,5 +1,5 @@
 import type { DomainRuleViolation } from "@/domain/domain-rule-violation";
-import { resultValue, resultViolation, type Result } from "@/domain/result";
+import { resultIsOk, resultIsNotOk, type Result } from "@/domain/result";
 
 const ISO_CALENDAR_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -8,7 +8,7 @@ export class LocalDate {
 
   static parse(raw: string): Result<LocalDate, DomainRuleViolation> {
     if (!ISO_CALENDAR_DATE_PATTERN.test(raw)) {
-      return resultViolation({
+      return resultIsNotOk({
         kind: "INVALID_DATE",
         message: "Date must use YYYY-MM-DD format.",
       });
@@ -16,9 +16,9 @@ export class LocalDate {
 
     try {
       const plainDate = Temporal.PlainDate.from(raw, { overflow: "reject" });//throws error if the date is invalid, e.g. 2023-02-30
-      return resultValue(new LocalDate(plainDate));
+      return resultIsOk(new LocalDate(plainDate));
     } catch {
-      return resultViolation({
+      return resultIsNotOk({
         kind: "INVALID_DATE",
         message: "Date is not a valid calendar date.",
       });

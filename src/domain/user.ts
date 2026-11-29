@@ -1,5 +1,5 @@
 import { createIdentifier} from "./identifiers";
-import { type Result, resultValue } from "./result";
+import { type Result, resultIsOk } from "./result";
 
 export type UserId = string & { readonly __brand: "UserId" };
 export type UserRole = "basic" | "manager" | "finance";
@@ -9,7 +9,7 @@ export class User {
 
     static create(role: UserRole): Result<User, never> {
         const id = createIdentifier() as UserId;
-        return resultValue(new User(id, role));
+        return resultIsOk(new User(id, role));
     }
 
     equals(other: User): boolean {
