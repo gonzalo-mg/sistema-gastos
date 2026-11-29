@@ -1,4 +1,4 @@
-import { IdGenerator } from '@/application/IdGenerator.port'
+import { IdGenerator } from '@/application/ports/IdGenerator.port'
 
 export class UUIDGenerator implements IdGenerator {
     createId(): string {
