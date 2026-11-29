@@ -1,5 +1,4 @@
 import { User } from "./user";
-import { createIdentifier } from "./identifiers";
 import { Amount } from "./ammount";
 import { LocalDate } from "./local-date";
 import { type Result, resultIsOk, resultIsNotOk } from "./result";
@@ -11,6 +10,7 @@ export type ExpenseCategory = "travel" | "meals" | "equipment" | "training" | "p
 export type ExpenseStatus = "pending" | "approved" | "rejected";
 
 export interface SubmitExpenseInput {
+  readonly expenseId: ExpenseId;
   readonly submittedBy: User;
   readonly amount: Amount;
   readonly category: ExpenseCategory;
@@ -44,7 +44,7 @@ export class Expense {
     if (EXPENSE_AUTO_APPROVAL_BANED_CATEGORIES.includes(input.category)) {
       return resultIsOk(
         new Expense({
-          expenseId: createIdentifier() as ExpenseId,
+          expenseId: input.expenseId,
           submittedBy: input.submittedBy,
           amount: input.amount,
           category: input.category,
@@ -61,7 +61,7 @@ export class Expense {
     if (input.amount.isLessThanOrEqualTo(EXPENSE_AUTO_APPROVAL_AMOUNT_LIMIT)) {
       return resultIsOk(
         new Expense({
-          expenseId: createIdentifier() as ExpenseId,
+          expenseId: input.expenseId,
           submittedBy: input.submittedBy,
           amount: input.amount,
           category: input.category,
@@ -77,7 +77,7 @@ export class Expense {
 
     return resultIsOk(
       new Expense({
-        expenseId: createIdentifier() as ExpenseId,
+        expenseId: input.expenseId,
         submittedBy: input.submittedBy,
         amount: input.amount,
         category: input.category,
