@@ -11,7 +11,7 @@ export type ExpenseCategory = "travel" | "meals" | "equipment" | "training" | "p
 export type ExpenseStatus = "pending" | "approved" | "rejected";
 
 export interface SubmitExpenseInput {
-  readonly submitedBy: User;
+  readonly submittedBy: User;
   readonly amount: Amount;
   readonly category: ExpenseCategory;
   readonly description: NonEmptyText;
@@ -20,7 +20,7 @@ export interface SubmitExpenseInput {
 
 interface ExpenseProps {
   readonly expenseId: ExpenseId;
-  readonly submitedBy: User;
+  readonly submittedBy: User;
   readonly amount: Amount;
   readonly category: ExpenseCategory;
   readonly description: NonEmptyText;
@@ -45,7 +45,7 @@ export class Expense {
       return resultIsOk(
         new Expense({
           expenseId: createIdentifier() as ExpenseId,
-          submitedBy: input.submitedBy,
+          submittedBy: input.submittedBy,
           amount: input.amount,
           category: input.category,
           description: input.description,
@@ -62,7 +62,7 @@ export class Expense {
       return resultIsOk(
         new Expense({
           expenseId: createIdentifier() as ExpenseId,
-          submitedBy: input.submitedBy,
+          submittedBy: input.submittedBy,
           amount: input.amount,
           category: input.category,
           description: input.description,
@@ -78,7 +78,7 @@ export class Expense {
     return resultIsOk(
       new Expense({
         expenseId: createIdentifier() as ExpenseId,
-        submitedBy: input.submitedBy,
+        submittedBy: input.submittedBy,
         amount: input.amount,
         category: input.category,
         description: input.description,
@@ -97,7 +97,7 @@ export class Expense {
         kind: "EXPENSE_ALREADY_RESOLVED",
         message: "Expense already resolved.",
       });
-    } else if (this.properties.submitedBy.equals(resolvedBy)) {
+    } else if (this.properties.submittedBy.equals(resolvedBy)) {
       return resultIsNotOk({
         kind: "SELF_RESOLUTION_NOT_ALLOWED",
         message: "User can not resolve its own expense.",
