@@ -25,7 +25,7 @@ export function parseExpenseId(raw: string): Result<ExpenseId, DomainRuleViolati
   return resultIsOk(normalized as ExpenseId);
 }
 
-export interface SubmitExpenseInput {
+interface SubmitExpenseInput {
   readonly expenseId: ExpenseId;
   readonly submittedBy: User;
   readonly amount: Amount;
