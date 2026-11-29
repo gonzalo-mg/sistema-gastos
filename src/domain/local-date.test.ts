@@ -30,8 +30,8 @@ describe("LocalDate", () => {
     const result = LocalDate.parse(raw);
     expect(result.isOk).toBe(false);
     if (!result.isOk) {
-      expect(result.violation.kind).toBe("INVALID_DATE");
-      expect(result.violation.message).toBe(expectedMessage);
+      expect(result.value.kind).toBe("INVALID_DATE");
+      expect(result.value.message).toBe(expectedMessage);
     }
   });
 

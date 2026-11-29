@@ -4,7 +4,7 @@ import { Amount } from "@/domain/ammount";
 function unwrapAmount(cents: number): Amount {
   const result = Amount.createFromCents(cents);
   if (!result.isOk) {
-    throw new Error(`Expected valid Amount for ${cents}, got ${result.violation.kind}`);
+    throw new Error(`Expected valid Amount for ${cents}, got ${result.value.kind}`);
   }
   return result.value;
 }
@@ -33,8 +33,8 @@ describe("Amount", () => {
 
     expect(result.isOk).toBe(false);
     if (!result.isOk) {
-      expect(result.violation.kind).toBe("INVALID_AMOUNT");
-      expect(result.violation.message.length).toBeGreaterThan(0);
+      expect(result.value.kind).toBe("INVALID_AMOUNT");
+      expect(result.value.message.length).toBeGreaterThan(0);
     }
   });
 

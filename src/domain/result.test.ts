@@ -18,7 +18,7 @@ describe("Result", () => {
 
     expect(result.isOk).toBe(false);
     if (!result.isOk) {
-      expect(result.violation).toEqual(violation);
+      expect(result.value).toEqual(violation);
     }
   });
 });
