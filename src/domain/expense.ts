@@ -104,6 +104,7 @@ export class Expense {
   }
 
   checkResolvability(resolvedBy: User): Result<true, DomainRuleViolation> {
+    const neededRole = this.requiredRole()
     if (!this.isPending()) {
       return resultIsNotOk({
         kind: "EXPENSE_ALREADY_RESOLVED",
@@ -116,7 +117,7 @@ export class Expense {
       });
     }
     else if (
-      this.requiredRole() === "finance"
+      neededRole === "finance"
       &&
       !resolvedBy.isFinance()
     ) {
@@ -125,7 +126,7 @@ export class Expense {
         message: `Expense amounts over ${EXPENSE_MANAGER_APPROVAL_AMOUNT_LIMIT.toString()} can only be resolved by a finance user.`
       })
     } else if (
-      this.requiredRole() === "manager"
+      neededRole === "manager"
       &&
       !(resolvedBy.isManager() || resolvedBy.isFinance())
     ) {
