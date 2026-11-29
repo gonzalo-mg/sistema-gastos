@@ -1,4 +1,4 @@
-import { User } from "./user";
+import { User, UserRole } from "./user";
 import { Amount } from "./ammount";
 import { LocalDate } from "./local-date";
 import { type Result, resultIsOk, resultIsNotOk } from "./result";
@@ -104,7 +104,7 @@ export class Expense {
   }
 
   checkResolvability(resolvedBy: User): Result<true, DomainRuleViolation> {
-    if (this.properties.status !== "pending") {
+    if (!this.isPending()) {
       return resultIsNotOk({
         kind: "EXPENSE_ALREADY_RESOLVED",
         message: "Expense already resolved.",
@@ -116,7 +116,7 @@ export class Expense {
       });
     }
     else if (
-      this.properties.amount.isGreaterThan(EXPENSE_MANAGER_APPROVAL_AMOUNT_LIMIT)
+      this.requiredRole() === "finance"
       &&
       !resolvedBy.isFinance()
     ) {
@@ -125,7 +125,7 @@ export class Expense {
         message: `Expense amounts over ${EXPENSE_MANAGER_APPROVAL_AMOUNT_LIMIT.toString()} can only be resolved by a finance user.`
       })
     } else if (
-      this.properties.amount.isGreaterThan(EXPENSE_AUTO_APPROVAL_AMOUNT_LIMIT)
+      this.requiredRole() === "manager"
       &&
       !(resolvedBy.isManager() || resolvedBy.isFinance())
     ) {
@@ -179,5 +179,29 @@ export class Expense {
         resolvedAt,
       }),
     );
+  }
+
+  toSnapshot(): ExpenseProps {
+    return { ...this.properties }
+  }
+
+  isPending(): boolean {
+    return this.properties.status === "pending";
+  }
+
+  requiredRole(): UserRole | null {
+    if (!this.isPending()) {
+      return null
+    }
+
+    if (this.properties.amount.isGreaterThan(EXPENSE_MANAGER_APPROVAL_AMOUNT_LIMIT)) {
+      return "finance"
+    }
+
+    if (this.properties.amount.isGreaterThan(EXPENSE_AUTO_APPROVAL_AMOUNT_LIMIT)) {
+      return "manager"
+    }
+
+    return null
   }
 }
