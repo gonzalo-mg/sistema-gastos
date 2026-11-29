@@ -1,4 +1,4 @@
-import { User, type UserId } from "./user";
+import { User } from "./user";
 import { createIdentifier } from "./identifiers";
 import { Amount } from "./ammount";
 import { LocalDate } from "./local-date";
