@@ -13,7 +13,7 @@ export type ExpenseCategory = "travel" | "meals" | "equipment" | "training" | "p
 export type ExpenseStatus = "pending" | "approved" | "rejected";
 export type ExpenseId = string & { readonly __brand: "ExpenseId" };
 
-export function createExpenseId(raw: string): Result<ExpenseId, DomainRuleViolation> {
+export function parseExpenseId(raw: string): Result<ExpenseId, DomainRuleViolation> {
   const normalized = raw.trim();
   if (normalized.length === 0) {
     return resultIsNotOk({
