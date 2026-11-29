@@ -31,15 +31,8 @@ interface ExpenseProps {
   readonly resolutionDescription: NonEmptyText | null;
 }
 
-function createConstantAmountFromCents(cents: number): Amount {
-  const created = Amount.createFromCents(cents);
-  if (!created.isOk) {
-    throw new Error(`Invalid amount constant (${cents} cents): ${created.violation.message}`);
-  }
-  return created.value;
-}
-const EXPENSE_AUTO_APPROVAL_AMOUNT_LIMIT = createConstantAmountFromCents(10000); // 100 lereles
-const EXPENSE_MANAGER_APPROVAL_AMOUNT_LIMIT = createConstantAmountFromCents(100000); // 1000 lereles
+const EXPENSE_AUTO_APPROVAL_AMOUNT_LIMIT = Amount.createConstantFromCents(10000); // 100 lereles
+const EXPENSE_MANAGER_APPROVAL_AMOUNT_LIMIT = Amount.createConstantFromCents(100000); // 1000 lereles
 const EXPENSE_AUTO_APPROVAL_BANED_CATEGORIES: ExpenseCategory[] = ["personal"];
 
 export class Expense {
