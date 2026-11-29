@@ -91,7 +91,7 @@ export class Expense {
     );
   }
 
-  checkResolvability(resolvedBy: User): Result<boolean, DomainRuleViolation> {
+  checkResolvability(resolvedBy: User): Result<true, DomainRuleViolation> {
     if (this.properties.status !== "pending") {
       return resultIsNotOk({
         kind: "EXPENSE_ALREADY_RESOLVED",
