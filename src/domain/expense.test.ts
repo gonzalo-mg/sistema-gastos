@@ -47,7 +47,7 @@ describe("Expense", () => {
         it("rejects automatically when category is personal", () => {
             const submitter = makeUser("user-1", "basic");
             const expense = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-personal"),
                     submittedBy: submitter,
                     amount: Amount.createConstantFromCents(50000),
@@ -69,7 +69,7 @@ describe("Expense", () => {
         it("approves automatically when amount is at or below auto-approval limit", () => {
             const submitter = makeUser("user-1", "basic");
             const expense = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-small"),
                     submittedBy: submitter,
                     amount: Amount.createConstantFromCents(10000),
@@ -90,7 +90,7 @@ describe("Expense", () => {
         it("leaves expense pending when amount exceeds auto-approval limit in allowed category", () => {
             const submitter = makeUser("user-1", "basic");
             const expense = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-pending"),
                     submittedBy: submitter,
                     amount: Amount.createConstantFromCents(25000),
@@ -114,7 +114,7 @@ describe("Expense", () => {
         it("returns manager for amounts above 10000 and up to 100000 cents", () => {
             const submitter = makeUser("user-1", "basic");
             const expense = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-mgr"),
                     submittedBy: submitter,
                     amount: Amount.createConstantFromCents(100000),
@@ -130,7 +130,7 @@ describe("Expense", () => {
         it("returns finance for amounts above 100000 cents", () => {
             const submitter = makeUser("user-1", "basic");
             const expense = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-fin"),
                     submittedBy: submitter,
                     amount: Amount.createConstantFromCents(150000),
@@ -150,7 +150,7 @@ describe("Expense", () => {
             const manager = makeUser("mgr-1", "manager");
 
             const original = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-app"),
                     submittedBy: submitter,
                     amount: Amount.createConstantFromCents(45000),
@@ -181,7 +181,7 @@ describe("Expense", () => {
             const finance = makeUser("fin-1", "finance");
 
             const pending = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-rej"),
                     submittedBy: submitter,
                     amount: Amount.createConstantFromCents(200000),
@@ -206,7 +206,7 @@ describe("Expense", () => {
         it("rejects self-resolution", () => {
             const manager = makeUser("mgr-1", "manager");
             const expense = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-self"),
                     submittedBy: manager,
                     amount: Amount.createConstantFromCents(30000),
@@ -228,7 +228,7 @@ describe("Expense", () => {
             const basicResolver = makeUser("user-2", "basic");
 
             const mediumExpense = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-role-1"),
                     submittedBy: submitter,
                     amount: Amount.createConstantFromCents(30000),
@@ -239,7 +239,7 @@ describe("Expense", () => {
             );
 
             const highExpense = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-role-2"),
                     submittedBy: submitter,
                     amount: Amount.createConstantFromCents(150000),
@@ -263,7 +263,7 @@ describe("Expense", () => {
             const manager = makeUser("mgr-1", "manager");
 
             const pending = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-done"),
                     submittedBy: submitter,
                     amount: Amount.createConstantFromCents(30000),
@@ -288,7 +288,7 @@ describe("Expense", () => {
         it("returns a shallow copy so mutating the snapshot does not affect internal state", () => {
             const submitter = makeUser("user-1", "basic");
             const expense = unwrapOk(
-                Expense.submit({
+                Expense.create({
                     expenseId: makeExpenseId("exp-snap"),
                     submittedBy: submitter,
                     amount: Amount.createConstantFromCents(25000),
