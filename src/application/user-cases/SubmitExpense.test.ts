@@ -1,0 +1,226 @@
+import { describe, expect, it } from "bun:test";
+import { SubmitExpense, type SubmitExpenseInput } from "./SubmitExpense";
+import { User, parseUserId, type UserRole } from "@/domain/user";
+import { type Expense, type ExpenseId, type ExpenseProps } from "@/domain/expense";
+import { Amount } from "@/domain/ammount";
+import { LocalDate } from "@/domain/local-date";
+import { type NonEmptyText } from "@/domain/nonEmptyText";
+import { type Result, resultIsNotOk, resultIsOk } from "@/domain/result";
+import { type IdGenerator } from "@/application/ports/IdGenerator.port";
+import { type Clock } from "@/application/ports/Clock.port";
+import { type ExpensePersistence } from "@/application/ports/ExpensePersistance.port";
+import { type Notificator } from "@/application/ports/Notificator.port";
+
+class FakeIdGenerator implements IdGenerator {
+    private nextId: string;
+
+    constructor(initialId: string) {
+        this.nextId = initialId;
+    }
+
+    setNextId(id: string): void {
+        this.nextId = id;
+    }
+
+    createId(): string {
+        return this.nextId;
+    }
+}
+
+class FakeClock implements Clock {
+    private currentDate: LocalDate;
+
+    constructor(initialDate: LocalDate) {
+        this.currentDate = initialDate;
+    }
+
+    setToday(date: LocalDate): void {
+        this.currentDate = date;
+    }
+
+    today(): LocalDate {
+        return this.currentDate;
+    }
+}
+
+class FakeExpensePersistence implements ExpensePersistence {
+    private readonly items = new Map<ExpenseId, Expense>();
+    public saveCalls = 0;
+    public saveError: Error | null = null;
+
+    async save(expense: Expense): Promise<Result<void, Error>> {
+        this.saveCalls += 1;
+        if (this.saveError) {
+            return resultIsNotOk(this.saveError);
+        }
+        this.items.set(expense.getId(), expense);
+        return resultIsOk(undefined);
+    }
+
+    async loadById(id: ExpenseId): Promise<Result<Expense | null, Error>> {
+        return resultIsOk(this.items.get(id) ?? null);
+    }
+
+    getStored(id: ExpenseId): Expense | undefined {
+        return this.items.get(id);
+    }
+
+    size(): number {
+        return this.items.size;
+    }
+}
+
+class FakeNotificator implements Notificator {
+    public readonly sent: ExpenseProps[] = [];
+    public notifyError: Error | null = null;
+
+    async notify(snap: ExpenseProps): Promise<Result<void, Error>> {
+        if (this.notifyError) {
+            return resultIsNotOk(this.notifyError);
+        }
+        this.sent.push(snap);
+        return resultIsOk(undefined);
+    }
+}
+
+function unwrapOk<T, E>(result: Result<T, E>): T {
+    expect(result.isOk).toBe(true);
+    if (!result.isOk) {
+        throw new Error(`Expected Ok result, got error: ${JSON.stringify(result.value)}`);
+    }
+    return result.value;
+}
+
+function unwrapErr<T, E>(result: Result<T, E>): E {
+    expect(result.isOk).toBe(false);
+    if (result.isOk) {
+        throw new Error(`Expected NotOk result, got value: ${JSON.stringify(result.value)}`);
+    }
+    return result.value;
+}
+
+function makeUser(rawId: string, role: UserRole): User {
+    const userId = unwrapOk(parseUserId(rawId));
+    return unwrapOk(User.create(userId, role));
+}
+
+function nonEmpty(text: string): NonEmptyText {
+    return text as NonEmptyText;
+}
+
+function makeDate(iso: string): LocalDate {
+    return unwrapOk(LocalDate.parse(iso));
+}
+
+function createHarness() {
+    const idGenerator = new FakeIdGenerator("exp-1");
+    const clock = new FakeClock(makeDate("2026-11-30"));
+    const repo = new FakeExpensePersistence();
+    const notificator = new FakeNotificator();
+    const useCase = new SubmitExpense({ idGenerator, clock, repo, notificator });
+
+    return { idGenerator, clock, repo, notificator, useCase };
+}
+
+describe("SubmitExpense", () => {
+    it("creates, saves, and notifies a pending expense", async () => {
+        const { useCase, repo, notificator, clock } = createHarness();
+        const submittedBy = makeUser("user-1", "basic");
+        const today = makeDate("2026-11-30");
+        clock.setToday(today);
+
+        const input: SubmitExpenseInput = {
+            submittedBy,
+            amount: Amount.createConstantFromCents(25000),
+            category: "equipment",
+            description: nonEmpty("Mechanical keyboard"),
+        };
+
+        const expense = unwrapOk(await useCase.execute(input));
+
+        expect(expense.getId()).toBe("exp-1" as ExpenseId);
+        expect(expense.getStatus()).toBe("pending");
+        expect(expense.getSubmittedAt()).toEqual(today);
+        expect(repo.saveCalls).toBe(1);
+        expect(repo.getStored(expense.getId())).toBe(expense);
+        expect(notificator.sent).toHaveLength(1);
+        expect(notificator.sent[0]).toEqual(expense.toSnapshot());
+    });
+
+    it("auto-rejects banned category and persists and notifies the auto-rejected expense", async () => {
+        const { useCase, repo, notificator } = createHarness();
+        const submittedBy = makeUser("user-1", "basic");
+
+        const expense = unwrapOk(
+            await useCase.execute({
+                submittedBy,
+                amount: Amount.createConstantFromCents(50000),
+                category: "personal",
+                description: nonEmpty("Coffee mug"),
+            }),
+        );
+
+        expect(expense.getStatus()).toBe("rejected");
+        expect(expense.getResolvedBy()).toBe("auto");
+        expect(repo.saveCalls).toBe(1);
+        expect(notificator.sent).toHaveLength(1);
+        expect(notificator.sent[0]?.status).toBe("rejected");
+    });
+
+    it("returns violation and skips save and notify when id is invalid", async () => {
+        const { useCase, idGenerator, repo, notificator } = createHarness();
+        idGenerator.setNextId("   ");
+
+        const err = unwrapErr(
+            await useCase.execute({
+                submittedBy: makeUser("user-1", "basic"),
+                amount: Amount.createConstantFromCents(20000),
+                category: "travel",
+                description: nonEmpty("Train ticket"),
+            }),
+        );
+
+        expect("kind" in err && err.kind).toBe("EMPTY_IDENTIFIER");
+        expect(repo.saveCalls).toBe(0);
+        expect(notificator.sent).toHaveLength(0);
+    });
+
+    it("returns error and skips notification when repo.save fails", async () => {
+        const { useCase, repo, notificator } = createHarness();
+        repo.saveError = new Error("Database write error");
+
+        const err = unwrapErr(
+            await useCase.execute({
+                submittedBy: makeUser("user-1", "basic"),
+                amount: Amount.createConstantFromCents(20000),
+                category: "travel",
+                description: nonEmpty("Train ticket"),
+            }),
+        );
+
+        expect(err).toBeInstanceOf(Error);
+        expect((err as Error).message).toBe("Database write error");
+        expect(repo.saveCalls).toBe(1);
+        expect(notificator.sent).toHaveLength(0);
+    });
+
+    it("returns error when notificator.notify fails after saving", async () => {
+        const { useCase, repo, notificator } = createHarness();
+        notificator.notifyError = new Error("Notification service unavailable");
+
+        const err = unwrapErr(
+            await useCase.execute({
+                submittedBy: makeUser("user-1", "basic"),
+                amount: Amount.createConstantFromCents(20000),
+                category: "travel",
+                description: nonEmpty("Train ticket"),
+            }),
+        );
+
+        expect(err).toBeInstanceOf(Error);
+        expect((err as Error).message).toBe("Notification service unavailable");
+        expect(repo.saveCalls).toBe(1);
+        expect(repo.size()).toBe(1);
+        expect(notificator.sent).toHaveLength(0);
+    });
+});
