@@ -37,4 +37,8 @@ export class User {
     isFinance(): boolean {
         return this.role === "finance";
     }
+
+    getId(): UserId{
+        return this.id
+    }
 }
