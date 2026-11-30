@@ -25,7 +25,7 @@ export function parseExpenseId(raw: string): Result<ExpenseId, DomainRuleViolati
   return resultIsOk(normalized as ExpenseId);
 }
 
-interface SubmitExpenseInput {
+interface CreateExpenseInput {
   readonly expenseId: ExpenseId;
   readonly submittedBy: User;
   readonly amount: Amount;
@@ -50,7 +50,7 @@ export interface ExpenseProps {
 export class Expense {
   private constructor(private readonly properties: ExpenseProps) { }
 
-  static create(input: SubmitExpenseInput): Result<Expense, DomainRuleViolation> {
+  static create(input: CreateExpenseInput): Result<Expense, DomainRuleViolation> {
 
     // resoluciones automáticas
     if (EXPENSE_AUTO_APPROVAL_BANED_CATEGORIES.includes(input.category)) {
