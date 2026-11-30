@@ -7,6 +7,7 @@ import { NonEmptyText } from "@/domain/nonEmptyText";
 import { Result, resultIsNotOk, resultIsOk } from "@/domain/result";
 import { DomainRuleViolation } from "@/domain/domain-rule-violation";
 import { ApplicationError } from "./application-errors";
+import { saveAndNotify } from "./save-and-notify-expense";
 
 interface ApproveExpenseDependencies {
     readonly clock: Clock;
@@ -35,15 +36,10 @@ export class ApproveExpense {
         if (!approval.isOk) {
             return resultIsNotOk(approval.value)
         }
-        const saved = await this.deps.repo.save(approval.value)
-        if (!saved.isOk) {
-            return resultIsNotOk(saved.value);
-            //throw new Error("Error: expense submission saving operation failed.")
-        }
-        const notified = await this.deps.notificator.notify(approval.value.toSnapshot())
-        if (!notified.isOk) {
-            return resultIsNotOk(notified.value);
-            //throw new Error("Error: expense submission notifying operation failed.")
+
+        const effect = await saveAndNotify(this.deps.repo, this.deps.notificator, approval.value);
+        if (!effect.isOk) {
+            return resultIsNotOk(effect.value);
         }
         return resultIsOk(approval.value)
     }

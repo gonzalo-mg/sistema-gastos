@@ -8,6 +8,7 @@ import { Clock } from "@/application/ports/Clock.port";
 import { ExpensePersistence } from '@/application/ports/ExpensePersistance.port'
 import { Notificator } from '@/application/ports/Notificator.port'
 import { DomainRuleViolation } from '@/domain/domain-rule-violation';
+import { saveAndNotify } from "./save-and-notify-expense";
 
 interface SubmitExpenseDependencies {
     readonly idGenerator: IdGenerator;
@@ -38,15 +39,9 @@ export class SubmitExpense {
         if (!expense.isOk) {
             return resultIsNotOk(expense.value)
         }
-        const saved = await this.deps.repo.save(expense.value)
-        if (!saved.isOk) {
-            return resultIsNotOk(saved.value);
-            //throw new Error("Error: expense submission saving operation failed.")
-        }
-        const notified = await this.deps.notificator.notify(expense.value.toSnapshot())
-        if (!notified.isOk) {
-            return resultIsNotOk(notified.value);
-            //throw new Error("Error: expense submission notifying operation failed.")
+        const effect = await saveAndNotify(this.deps.repo, this.deps.notificator, expense.value);
+        if (!effect.isOk) {
+            return resultIsNotOk(effect.value);
         }
         return resultIsOk(expense.value)
     }
