@@ -7,7 +7,7 @@ import { type NonEmptyText } from "./nonEmptyText";
 
 const EXPENSE_AUTO_APPROVAL_AMOUNT_LIMIT = Amount.createConstantFromCents(10000); // 100 lereles
 const EXPENSE_MANAGER_APPROVAL_AMOUNT_LIMIT = Amount.createConstantFromCents(100000); // 1000 lereles
-const EXPENSE_AUTO_APPROVAL_BANED_CATEGORIES: ExpenseCategory[] = ["personal"];
+const EXPENSE_AUTO_APPROVAL_BANED_CATEGORIES: readonly ExpenseCategory[] = ["personal"] as const;
 
 export type ExpenseCategory = "travel" | "meals" | "equipment" | "training" | "personal";
 export type ExpenseStatus = "pending" | "approved" | "rejected";
@@ -34,7 +34,7 @@ interface SubmitExpenseInput {
   readonly submittedAt: LocalDate;
 }
 
-interface ExpenseProps {
+export interface ExpenseProps {
   readonly expenseId: ExpenseId;
   readonly submittedBy: User;
   readonly amount: Amount;
@@ -204,5 +204,36 @@ export class Expense {
     }
 
     return null
+  }
+
+  getId(): ExpenseId {
+    return this.properties.expenseId
+  }
+
+  getCategory(): ExpenseCategory {
+    return this.properties.category
+  }
+
+  getStatus(): ExpenseStatus {
+    return this.properties.status
+  }
+
+  getResolvedBy(): User | null | "auto" {
+    if (this.isPending()) { return null }
+    else return this.properties.resolvedBy
+  }
+
+  getResolutionDescription(): null | NonEmptyText {
+    if (this.isPending()) { return null }
+    else return this.properties.resolutionDescription
+  }
+
+  getSubmittedAt(): LocalDate {
+    return this.properties.submittedAt
+  }
+
+  getResolvedAt(): LocalDate | null {
+    if (this.isPending()) { return null }
+    else return this.properties.resolvedAt
   }
 }
