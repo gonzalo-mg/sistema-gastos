@@ -282,6 +282,85 @@ describe("Expense", () => {
             );
             expect(err.kind).toBe("EXPENSE_ALREADY_RESOLVED");
         });
+
+        it("allows a finance user to approve a pending expense within manager limit", () => {
+            const submitter = makeUser("user-1", "basic");
+            const finance = makeUser("fin-1", "finance");
+
+            const pending = unwrapOk(
+                Expense.create({
+                    expenseId: makeExpenseId("exp-fin-mgr"),
+                    submittedBy: submitter,
+                    amount: Amount.createConstantFromCents(30000),
+                    category: "training",
+                    description: nonEmpty("Technical book bundle"),
+                    submittedAt,
+                }),
+            );
+
+            const approved = unwrapOk(
+                pending.approve(finance, nonEmpty("Approved by finance"), resolvedAt),
+            );
+
+            expect(approved.isPending()).toBe(false);
+            expect(approved.toSnapshot().status).toBe("approved");
+            expect(approved.toSnapshot().resolvedBy).toEqual(finance);
+        });
+
+        it("rejects self-resolution on reject", () => {
+            const manager = makeUser("mgr-1", "manager");
+            const expense = unwrapOk(
+                Expense.create({
+                    expenseId: makeExpenseId("exp-self-reject"),
+                    submittedBy: manager,
+                    amount: Amount.createConstantFromCents(30000),
+                    category: "travel",
+                    description: nonEmpty("Hotel stay"),
+                    submittedAt,
+                }),
+            );
+
+            const err = unwrapErr(
+                expense.reject(manager, nonEmpty("Self rejection"), resolvedAt),
+            );
+            expect(err.kind).toBe("SELF_RESOLUTION_NOT_ALLOWED");
+        });
+
+        it("rejects reject when resolver lacks required role", () => {
+            const submitter = makeUser("user-1", "basic");
+            const manager = makeUser("mgr-1", "manager");
+            const basicResolver = makeUser("user-2", "basic");
+
+            const mediumExpense = unwrapOk(
+                Expense.create({
+                    expenseId: makeExpenseId("exp-rej-role-1"),
+                    submittedBy: submitter,
+                    amount: Amount.createConstantFromCents(30000),
+                    category: "travel",
+                    description: nonEmpty("Bus pass"),
+                    submittedAt,
+                }),
+            );
+
+            const highExpense = unwrapOk(
+                Expense.create({
+                    expenseId: makeExpenseId("exp-rej-role-2"),
+                    submittedBy: submitter,
+                    amount: Amount.createConstantFromCents(150000),
+                    category: "travel",
+                    description: nonEmpty("International flight"),
+                    submittedAt,
+                }),
+            );
+
+            expect(
+                unwrapErr(mediumExpense.reject(basicResolver, nonEmpty("Nope"), resolvedAt)).kind,
+            ).toBe("ROLE_NOT_ALLOWED");
+
+            expect(
+                unwrapErr(highExpense.reject(manager, nonEmpty("Only manager"), resolvedAt)).kind,
+            ).toBe("ROLE_NOT_ALLOWED");
+        });
     });
 
     describe("toSnapshot", () => {
@@ -303,6 +382,61 @@ describe("Expense", () => {
 
             expect(expense.toSnapshot().status).toBe("pending");
             expect(expense.isPending()).toBe(true);
+        });
+    });
+
+    describe("getters", () => {
+        it("returns core fields and null resolution fields while expense is pending", () => {
+            const submitter = makeUser("user-1", "basic");
+            const id = makeExpenseId("exp-getters-pending");
+            const amount = Amount.createConstantFromCents(40000);
+            const description = nonEmpty("Conference ticket");
+
+            const expense = unwrapOk(
+                Expense.create({
+                    expenseId: id,
+                    submittedBy: submitter,
+                    amount,
+                    category: "training",
+                    description,
+                    submittedAt,
+                }),
+            );
+
+            expect(expense.getId()).toBe(id);
+            expect(expense.getCategory()).toBe("training");
+            expect(expense.getStatus()).toBe("pending");
+            expect(expense.getSubmittedAt()).toEqual(submittedAt);
+            expect(expense.getResolvedBy()).toBeNull();
+            expect(expense.getResolutionDescription()).toBeNull();
+            expect(expense.getResolvedAt()).toBeNull();
+        });
+
+        it("returns resolution fields once expense is resolved", () => {
+            const submitter = makeUser("user-1", "basic");
+            const manager = makeUser("mgr-1", "manager");
+            const resolutionText = nonEmpty("Approved by team lead");
+
+            const pending = unwrapOk(
+                Expense.create({
+                    expenseId: makeExpenseId("exp-getters-resolved"),
+                    submittedBy: submitter,
+                    amount: Amount.createConstantFromCents(40000),
+                    category: "training",
+                    description: nonEmpty("Conference ticket"),
+                    submittedAt,
+                }),
+            );
+
+            const approved = unwrapOk(
+                pending.approve(manager, resolutionText, resolvedAt),
+            );
+
+            expect(approved.getStatus()).toBe("approved");
+            expect(approved.getResolvedBy()).toEqual(manager);
+            expect(approved.getResolutionDescription()).toBe(resolutionText);
+            expect(approved.getResolvedAt()).toEqual(resolvedAt);
+            expect(approved.getSubmittedAt()).toEqual(submittedAt);
         });
     });
 });
