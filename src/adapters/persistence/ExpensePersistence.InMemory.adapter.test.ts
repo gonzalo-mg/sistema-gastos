@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ExpensePersistenceInMemory } from "./ExpensePersistance.InMemory.adapter";
+import { ExpensePersistenceInMemory } from "./ExpensePersistence.InMemory.adapter";
 import { Expense, parseExpenseId, type ExpenseId } from "@/domain/expense";
 import { User, parseUserId, type UserRole } from "@/domain/user";
 import { Amount } from "@/domain/ammount";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { UserPersistenceInMemory } from "./UserPersistance.InMemory.adapter";
+import { UserPersistenceInMemory } from "./UserPersistence.InMemory.adapter";
 import { User, parseUserId, type UserId, type UserRole } from "@/domain/user";
 import { type Result } from "@/domain/result";
 
