@@ -1,13 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import { RejectExpense, type RejectExpenseInput } from "./RejectExpense";
 import { Expense, parseExpenseId, type ExpenseId, type ExpenseProps } from "@/domain/expense";
-import { User, parseUserId, type UserRole } from "@/domain/user";
+import { User, parseUserId, type UserId, type UserRole } from "@/domain/user";
 import { Amount } from "@/domain/ammount";
 import { LocalDate } from "@/domain/local-date";
 import { type NonEmptyText } from "@/domain/nonEmptyText";
 import { type Result, resultIsNotOk, resultIsOk } from "@/domain/result";
 import { type Clock } from "@/application/ports/Clock.port";
 import { type ExpensePersistence } from "@/application/ports/ExpensePersistance.port";
+import { type UserPersistence } from "@/application/ports/UserPersistance.port";
 import { type Notificator } from "@/application/ports/Notificator.port";
 
 class FakeClock implements Clock {
@@ -54,6 +55,27 @@ class FakeExpensePersistence implements ExpensePersistence {
 
   getStored(id: ExpenseId): Expense | undefined {
     return this.items.get(id);
+  }
+}
+
+class FakeUserPersistence implements UserPersistence {
+  private readonly users = new Map<UserId, User>();
+  public loadError: Error | null = null;
+
+  async save(user: User): Promise<Result<void, Error>> {
+    this.users.set(user.getId(), user);
+    return resultIsOk(undefined);
+  }
+
+  async loadById(id: UserId): Promise<Result<User | null, Error>> {
+    if (this.loadError) {
+      return resultIsNotOk(this.loadError);
+    }
+    return resultIsOk(this.users.get(id) ?? null);
+  }
+
+  seed(user: User): void {
+    this.users.set(user.getId(), user);
   }
 }
 
@@ -123,16 +145,17 @@ function createPendingExpense(params: {
 
 function createHarness() {
   const clock = new FakeClock(makeDate("2026-11-30"));
-  const repo = new FakeExpensePersistence();
+  const expenseRepo = new FakeExpensePersistence();
+  const userRepo = new FakeUserPersistence();
   const notificator = new FakeNotificator();
-  const useCase = new RejectExpense({ clock, notificator, repo });
+  const useCase = new RejectExpense({ clock, notificator, expenseRepo, userRepo });
 
-  return { clock, repo, notificator, useCase };
+  return { clock, expenseRepo, userRepo, notificator, useCase };
 }
 
 describe("RejectExpense", () => {
   it("rejects a pending expense, saves it, and notifies with its snapshot", async () => {
-    const { useCase, repo, notificator, clock } = createHarness();
+    const { useCase, expenseRepo, userRepo, notificator, clock } = createHarness();
     const submitter = makeUser("user-1", "basic");
     const manager = makeUser("mgr-1", "manager");
     const expense = createPendingExpense({
@@ -141,14 +164,15 @@ describe("RejectExpense", () => {
       amountCents: 40000,
       submittedAt: makeDate("2026-11-29"),
     });
-    repo.seed(expense);
+    expenseRepo.seed(expense);
+    userRepo.seed(manager);
 
     const resolvedAt = makeDate("2026-11-30");
     clock.setToday(resolvedAt);
 
     const input: RejectExpenseInput = {
       expenseId: expense.getId(),
-      resolvedBy: manager,
+      resolverId: manager.getId(),
       resolutionDescription: nonEmpty("Outside current sprint budget"),
     };
 
@@ -160,32 +184,86 @@ describe("RejectExpense", () => {
     expect(rejected.getResolutionDescription()).toBe(nonEmpty("Outside current sprint budget"));
 
     expect(expense.getStatus()).toBe("pending");
-    expect(repo.saveCalls).toBe(1);
-    expect(repo.getStored(expense.getId())).toBe(rejected);
+    expect(expenseRepo.saveCalls).toBe(1);
+    expect(expenseRepo.getStored(expense.getId())).toBe(rejected);
     expect(notificator.sent).toHaveLength(1);
     expect(notificator.sent[0]).toEqual(rejected.toSnapshot());
   });
 
   it("returns NOT_FOUND when expense does not exist in repository", async () => {
-    const { useCase, repo, notificator } = createHarness();
+    const { useCase, expenseRepo, userRepo, notificator } = createHarness();
     const manager = makeUser("mgr-1", "manager");
     const missingId = makeExpenseId("exp-missing");
+    userRepo.seed(manager);
 
     const err = unwrapErr(
       await useCase.execute({
         expenseId: missingId,
-        resolvedBy: manager,
+        resolverId: manager.getId(),
         resolutionDescription: nonEmpty("Not found"),
       }),
     );
 
     expect("kind" in err && err.kind).toBe("NOT_FOUND");
-    expect(repo.saveCalls).toBe(0);
+    expect(expenseRepo.saveCalls).toBe(0);
+    expect(notificator.sent).toHaveLength(0);
+  });
+
+  it("returns NOT_FOUND when resolver user does not exist in repository", async () => {
+    const { useCase, expenseRepo, notificator } = createHarness();
+    const submitter = makeUser("user-1", "basic");
+    const missingResolverId = unwrapOk(parseUserId("mgr-missing"));
+    const expense = createPendingExpense({
+      id: "exp-missing-resolver",
+      submittedBy: submitter,
+      amountCents: 40000,
+      submittedAt: makeDate("2026-11-29"),
+    });
+    expenseRepo.seed(expense);
+
+    const err = unwrapErr(
+      await useCase.execute({
+        expenseId: expense.getId(),
+        resolverId: missingResolverId,
+        resolutionDescription: nonEmpty("Missing resolver"),
+      }),
+    );
+
+    expect("kind" in err && err.kind).toBe("NOT_FOUND");
+    expect(expenseRepo.saveCalls).toBe(0);
+    expect(notificator.sent).toHaveLength(0);
+  });
+
+  it("returns error when userRepo.loadById fails", async () => {
+    const { useCase, expenseRepo, userRepo, notificator } = createHarness();
+    const submitter = makeUser("user-1", "basic");
+    const manager = makeUser("mgr-1", "manager");
+    const expense = createPendingExpense({
+      id: "exp-user-load-err",
+      submittedBy: submitter,
+      amountCents: 40000,
+      submittedAt: makeDate("2026-11-29"),
+    });
+    expenseRepo.seed(expense);
+    userRepo.seed(manager);
+    userRepo.loadError = new Error("Failed to load resolver");
+
+    const err = unwrapErr(
+      await useCase.execute({
+        expenseId: expense.getId(),
+        resolverId: manager.getId(),
+        resolutionDescription: nonEmpty("Rejecting"),
+      }),
+    );
+
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe("Failed to load resolver");
+    expect(expenseRepo.saveCalls).toBe(0);
     expect(notificator.sent).toHaveLength(0);
   });
 
   it("returns SELF_RESOLUTION_NOT_ALLOWED when user tries to reject own expense", async () => {
-    const { useCase, repo, notificator } = createHarness();
+    const { useCase, expenseRepo, userRepo, notificator } = createHarness();
     const manager = makeUser("mgr-1", "manager");
     const expense = createPendingExpense({
       id: "exp-self",
@@ -193,23 +271,24 @@ describe("RejectExpense", () => {
       amountCents: 40000,
       submittedAt: makeDate("2026-11-29"),
     });
-    repo.seed(expense);
+    expenseRepo.seed(expense);
+    userRepo.seed(manager);
 
     const err = unwrapErr(
       await useCase.execute({
         expenseId: expense.getId(),
-        resolvedBy: manager,
+        resolverId: manager.getId(),
         resolutionDescription: nonEmpty("Self reject"),
       }),
     );
 
     expect("kind" in err && err.kind).toBe("SELF_RESOLUTION_NOT_ALLOWED");
-    expect(repo.saveCalls).toBe(0);
+    expect(expenseRepo.saveCalls).toBe(0);
     expect(notificator.sent).toHaveLength(0);
   });
 
   it("returns ROLE_NOT_ALLOWED when resolver lacks required role", async () => {
-    const { useCase, repo, notificator } = createHarness();
+    const { useCase, expenseRepo, userRepo, notificator } = createHarness();
     const submitter = makeUser("user-1", "basic");
     const manager = makeUser("mgr-1", "manager");
     const highExpense = createPendingExpense({
@@ -218,23 +297,24 @@ describe("RejectExpense", () => {
       amountCents: 150000,
       submittedAt: makeDate("2026-11-29"),
     });
-    repo.seed(highExpense);
+    expenseRepo.seed(highExpense);
+    userRepo.seed(manager);
 
     const err = unwrapErr(
       await useCase.execute({
         expenseId: highExpense.getId(),
-        resolvedBy: manager,
+        resolverId: manager.getId(),
         resolutionDescription: nonEmpty("Needs finance"),
       }),
     );
 
     expect("kind" in err && err.kind).toBe("ROLE_NOT_ALLOWED");
-    expect(repo.saveCalls).toBe(0);
+    expect(expenseRepo.saveCalls).toBe(0);
     expect(notificator.sent).toHaveLength(0);
   });
 
-  it("returns error when repo.save fails", async () => {
-    const { useCase, repo, notificator } = createHarness();
+  it("returns error when expenseRepo.save fails", async () => {
+    const { useCase, expenseRepo, userRepo, notificator } = createHarness();
     const submitter = makeUser("user-1", "basic");
     const manager = makeUser("mgr-1", "manager");
     const expense = createPendingExpense({
@@ -243,25 +323,26 @@ describe("RejectExpense", () => {
       amountCents: 40000,
       submittedAt: makeDate("2026-11-29"),
     });
-    repo.seed(expense);
-    repo.saveError = new Error("Failed to persist rejection");
+    expenseRepo.seed(expense);
+    userRepo.seed(manager);
+    expenseRepo.saveError = new Error("Failed to persist rejection");
 
     const err = unwrapErr(
       await useCase.execute({
         expenseId: expense.getId(),
-        resolvedBy: manager,
+        resolverId: manager.getId(),
         resolutionDescription: nonEmpty("Rejecting"),
       }),
     );
 
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toBe("Failed to persist rejection");
-    expect(repo.saveCalls).toBe(1);
+    expect(expenseRepo.saveCalls).toBe(1);
     expect(notificator.sent).toHaveLength(0);
   });
 
   it("returns error when notificator.notify fails", async () => {
-    const { useCase, repo, notificator } = createHarness();
+    const { useCase, expenseRepo, userRepo, notificator } = createHarness();
     const submitter = makeUser("user-1", "basic");
     const manager = makeUser("mgr-1", "manager");
     const expense = createPendingExpense({
@@ -270,20 +351,21 @@ describe("RejectExpense", () => {
       amountCents: 40000,
       submittedAt: makeDate("2026-11-29"),
     });
-    repo.seed(expense);
+    expenseRepo.seed(expense);
+    userRepo.seed(manager);
     notificator.notifyError = new Error("Notify failed");
 
     const err = unwrapErr(
       await useCase.execute({
         expenseId: expense.getId(),
-        resolvedBy: manager,
+        resolverId: manager.getId(),
         resolutionDescription: nonEmpty("Rejecting"),
       }),
     );
 
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toBe("Notify failed");
-    expect(repo.saveCalls).toBe(1);
+    expect(expenseRepo.saveCalls).toBe(1);
     expect(notificator.sent).toHaveLength(0);
   });
 });

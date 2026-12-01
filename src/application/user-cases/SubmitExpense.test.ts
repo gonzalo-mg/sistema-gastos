@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { SubmitExpense, type SubmitExpenseInput } from "./SubmitExpense";
-import { User, parseUserId, type UserRole } from "@/domain/user";
+import { User, parseUserId, type UserId, type UserRole } from "@/domain/user";
 import { type Expense, type ExpenseId, type ExpenseProps } from "@/domain/expense";
 import { Amount } from "@/domain/ammount";
 import { LocalDate } from "@/domain/local-date";
@@ -9,6 +9,7 @@ import { type Result, resultIsNotOk, resultIsOk } from "@/domain/result";
 import { type IdGenerator } from "@/application/ports/IdGenerator.port";
 import { type Clock } from "@/application/ports/Clock.port";
 import { type ExpensePersistence } from "@/application/ports/ExpensePersistance.port";
+import { type UserPersistence } from "@/application/ports/UserPersistance.port";
 import { type Notificator } from "@/application/ports/Notificator.port";
 
 class FakeIdGenerator implements IdGenerator {
@@ -70,6 +71,27 @@ class FakeExpensePersistence implements ExpensePersistence {
     }
 }
 
+class FakeUserPersistence implements UserPersistence {
+    private readonly users = new Map<UserId, User>();
+    public loadError: Error | null = null;
+
+    async save(user: User): Promise<Result<void, Error>> {
+        this.users.set(user.getId(), user);
+        return resultIsOk(undefined);
+    }
+
+    async loadById(id: UserId): Promise<Result<User | null, Error>> {
+        if (this.loadError) {
+            return resultIsNotOk(this.loadError);
+        }
+        return resultIsOk(this.users.get(id) ?? null);
+    }
+
+    seed(user: User): void {
+        this.users.set(user.getId(), user);
+    }
+}
+
 class FakeNotificator implements Notificator {
     public readonly sent: ExpenseProps[] = [];
     public notifyError: Error | null = null;
@@ -115,22 +137,25 @@ function makeDate(iso: string): LocalDate {
 function createHarness() {
     const idGenerator = new FakeIdGenerator("exp-1");
     const clock = new FakeClock(makeDate("2026-11-30"));
-    const repo = new FakeExpensePersistence();
+    const expenseRepo = new FakeExpensePersistence();
+    const userRepo = new FakeUserPersistence();
     const notificator = new FakeNotificator();
-    const useCase = new SubmitExpense({ idGenerator, clock, repo, notificator });
+    const useCase = new SubmitExpense({ idGenerator, clock, expenseRepo, userRepo, notificator });
 
-    return { idGenerator, clock, repo, notificator, useCase };
+    return { idGenerator, clock, expenseRepo, userRepo, notificator, useCase };
 }
 
 describe("SubmitExpense", () => {
     it("creates, saves, and notifies a pending expense", async () => {
-        const { useCase, repo, notificator, clock } = createHarness();
-        const submittedBy = makeUser("user-1", "basic");
+        const { useCase, expenseRepo, userRepo, notificator, clock } = createHarness();
+        const submitter = makeUser("user-1", "basic");
+        userRepo.seed(submitter);
+
         const today = makeDate("2026-11-30");
         clock.setToday(today);
 
         const input: SubmitExpenseInput = {
-            submittedBy,
+            submitterId: submitter.getId(),
             amount: Amount.createConstantFromCents(25000),
             category: "equipment",
             description: nonEmpty("Mechanical keyboard"),
@@ -140,20 +165,22 @@ describe("SubmitExpense", () => {
 
         expect(expense.getId()).toBe("exp-1" as ExpenseId);
         expect(expense.getStatus()).toBe("pending");
+        expect(expense.toSnapshot().submittedBy).toEqual(submitter);
         expect(expense.getSubmittedAt()).toEqual(today);
-        expect(repo.saveCalls).toBe(1);
-        expect(repo.getStored(expense.getId())).toBe(expense);
+        expect(expenseRepo.saveCalls).toBe(1);
+        expect(expenseRepo.getStored(expense.getId())).toBe(expense);
         expect(notificator.sent).toHaveLength(1);
         expect(notificator.sent[0]).toEqual(expense.toSnapshot());
     });
 
     it("auto-rejects banned category and persists and notifies the auto-rejected expense", async () => {
-        const { useCase, repo, notificator } = createHarness();
-        const submittedBy = makeUser("user-1", "basic");
+        const { useCase, expenseRepo, userRepo, notificator } = createHarness();
+        const submitter = makeUser("user-1", "basic");
+        userRepo.seed(submitter);
 
         const expense = unwrapOk(
             await useCase.execute({
-                submittedBy,
+                submitterId: submitter.getId(),
                 amount: Amount.createConstantFromCents(50000),
                 category: "personal",
                 description: nonEmpty("Coffee mug"),
@@ -162,18 +189,59 @@ describe("SubmitExpense", () => {
 
         expect(expense.getStatus()).toBe("rejected");
         expect(expense.getResolvedBy()).toBe("auto");
-        expect(repo.saveCalls).toBe(1);
+        expect(expenseRepo.saveCalls).toBe(1);
         expect(notificator.sent).toHaveLength(1);
         expect(notificator.sent[0]?.status).toBe("rejected");
     });
 
+    it("returns NOT_FOUND when submitter user does not exist in repository", async () => {
+        const { useCase, expenseRepo, notificator } = createHarness();
+        const missingUserId = unwrapOk(parseUserId("user-missing"));
+
+        const err = unwrapErr(
+            await useCase.execute({
+                submitterId: missingUserId,
+                amount: Amount.createConstantFromCents(20000),
+                category: "travel",
+                description: nonEmpty("Train ticket"),
+            }),
+        );
+
+        expect("kind" in err && err.kind).toBe("NOT_FOUND");
+        expect(expenseRepo.saveCalls).toBe(0);
+        expect(notificator.sent).toHaveLength(0);
+    });
+
+    it("returns error when userRepo.loadById fails", async () => {
+        const { useCase, expenseRepo, userRepo, notificator } = createHarness();
+        const submitter = makeUser("user-1", "basic");
+        userRepo.seed(submitter);
+        userRepo.loadError = new Error("Failed to load submitter");
+
+        const err = unwrapErr(
+            await useCase.execute({
+                submitterId: submitter.getId(),
+                amount: Amount.createConstantFromCents(20000),
+                category: "travel",
+                description: nonEmpty("Train ticket"),
+            }),
+        );
+
+        expect(err).toBeInstanceOf(Error);
+        expect((err as Error).message).toBe("Failed to load submitter");
+        expect(expenseRepo.saveCalls).toBe(0);
+        expect(notificator.sent).toHaveLength(0);
+    });
+
     it("returns violation and skips save and notify when id is invalid", async () => {
-        const { useCase, idGenerator, repo, notificator } = createHarness();
+        const { useCase, idGenerator, expenseRepo, userRepo, notificator } = createHarness();
+        const submitter = makeUser("user-1", "basic");
+        userRepo.seed(submitter);
         idGenerator.setNextId("   ");
 
         const err = unwrapErr(
             await useCase.execute({
-                submittedBy: makeUser("user-1", "basic"),
+                submitterId: submitter.getId(),
                 amount: Amount.createConstantFromCents(20000),
                 category: "travel",
                 description: nonEmpty("Train ticket"),
@@ -181,17 +249,19 @@ describe("SubmitExpense", () => {
         );
 
         expect("kind" in err && err.kind).toBe("EMPTY_IDENTIFIER");
-        expect(repo.saveCalls).toBe(0);
+        expect(expenseRepo.saveCalls).toBe(0);
         expect(notificator.sent).toHaveLength(0);
     });
 
-    it("returns error and skips notification when repo.save fails", async () => {
-        const { useCase, repo, notificator } = createHarness();
-        repo.saveError = new Error("Database write error");
+    it("returns error and skips notification when expenseRepo.save fails", async () => {
+        const { useCase, expenseRepo, userRepo, notificator } = createHarness();
+        const submitter = makeUser("user-1", "basic");
+        userRepo.seed(submitter);
+        expenseRepo.saveError = new Error("Database write error");
 
         const err = unwrapErr(
             await useCase.execute({
-                submittedBy: makeUser("user-1", "basic"),
+                submitterId: submitter.getId(),
                 amount: Amount.createConstantFromCents(20000),
                 category: "travel",
                 description: nonEmpty("Train ticket"),
@@ -200,17 +270,19 @@ describe("SubmitExpense", () => {
 
         expect(err).toBeInstanceOf(Error);
         expect((err as Error).message).toBe("Database write error");
-        expect(repo.saveCalls).toBe(1);
+        expect(expenseRepo.saveCalls).toBe(1);
         expect(notificator.sent).toHaveLength(0);
     });
 
     it("returns error when notificator.notify fails after saving", async () => {
-        const { useCase, repo, notificator } = createHarness();
+        const { useCase, expenseRepo, userRepo, notificator } = createHarness();
+        const submitter = makeUser("user-1", "basic");
+        userRepo.seed(submitter);
         notificator.notifyError = new Error("Notification service unavailable");
 
         const err = unwrapErr(
             await useCase.execute({
-                submittedBy: makeUser("user-1", "basic"),
+                submitterId: submitter.getId(),
                 amount: Amount.createConstantFromCents(20000),
                 category: "travel",
                 description: nonEmpty("Train ticket"),
@@ -219,8 +291,8 @@ describe("SubmitExpense", () => {
 
         expect(err).toBeInstanceOf(Error);
         expect((err as Error).message).toBe("Notification service unavailable");
-        expect(repo.saveCalls).toBe(1);
-        expect(repo.size()).toBe(1);
+        expect(expenseRepo.saveCalls).toBe(1);
+        expect(expenseRepo.size()).toBe(1);
         expect(notificator.sent).toHaveLength(0);
     });
 });
