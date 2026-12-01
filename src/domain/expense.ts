@@ -104,19 +104,22 @@ export class Expense {
   }
 
   checkResolvability(resolvedBy: User): Result<true, DomainRuleViolation> {
-    const neededRole = this.requiredRole()
     if (!this.isPending()) {
       return resultIsNotOk({
         kind: "EXPENSE_ALREADY_RESOLVED",
         message: "Expense already resolved.",
       });
-    } else if (this.properties.submittedBy.equals(resolvedBy)) {
+    }
+
+    if (this.properties.submittedBy.equals(resolvedBy)) {
       return resultIsNotOk({
         kind: "SELF_RESOLUTION_NOT_ALLOWED",
         message: "User can not resolve its own expense.",
       });
     }
-    else if (
+
+    const neededRole = this.requiredRole()
+    if (
       neededRole === "finance"
       &&
       !resolvedBy.isFinance()
@@ -125,7 +128,8 @@ export class Expense {
         kind: "ROLE_NOT_ALLOWED",
         message: `Expense amounts over ${EXPENSE_MANAGER_APPROVAL_AMOUNT_LIMIT.toString()} can only be resolved by a finance user.`
       })
-    } else if (
+    }
+    if (
       neededRole === "manager"
       &&
       !(resolvedBy.isManager() || resolvedBy.isFinance())
@@ -135,7 +139,8 @@ export class Expense {
         message: `Expense amounts over ${EXPENSE_AUTO_APPROVAL_AMOUNT_LIMIT.toString()} can only be resolved by a manager or finance user.`
       })
     }
-    else return resultIsOk(true);
+
+    return resultIsOk(true);
   }
 
   reject(
